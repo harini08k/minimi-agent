@@ -1,0 +1,87 @@
+import { randomUUID } from "node:crypto";
+import { reconcileCitations } from "./cite.ts";
+import { SEARCH_TOOL, SYSTEM_PROMPT } from "./prompt.ts";
+import { buildMessages } from "./recall.ts";
+import { formatResults, parseSearchInput, SourceRegistry } from "./search.ts";
+import { localDay } from "./time.ts";
+import type { AgentEvent, Block, LLM, SearchCall, SearchProvider, Turn } from "./types.ts";
+import type { TurnStore } from "./store.ts";
+
+const MAX_STEPS = 4; // model calls per turn: up to 3 tool rounds + a forced final answer
+const MAX_SEARCHES = 8;
+
+export interface AgentDeps {
+  llm: LLM;
+  search: SearchProvider;
+  store: TurnStore;
+}
+
+export interface TurnInput {
+  sessionId: string;
+  message: string;
+  tz: string;
+  nowISO: string;
+}
+
+export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: AgentEvent) => void, signal?: AbortSignal): Promise<Turn> {
+  const t0 = Date.now();
+  let firstTokenMs: number | null = null;
+  const { sessionId, message, tz, nowISO } = input;
+  const today = localDay(nowISO, tz);
+
+  const history = deps.store.list(sessionId);
+  const { messages } = buildMessages(history, message, nowISO, tz);
+  const registry = new SourceRegistry(nowISO);
+  const searches: SearchCall[] = [];
+  let answer = "";
+
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const lastStep = step === MAX_STEPS - 1 || searches.length >= MAX_SEARCHES;
+    let stepText = "";
+    const res = await deps.llm.stream(
+      { system: SYSTEM_PROMPT, messages, tools: [SEARCH_TOOL], forceNoTools: lastStep, signal },
+      (t) => {
+        firstTokenMs ??= Date.now() - t0;
+        stepText += t;
+        emit({ type: "delta", text: t });
+      },
+    );
+
+    const calls = res.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
+    if (res.stopReason !== "tool_use" || calls.length === 0 || lastStep) {
+      answer = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("") || stepText;
+      break;
+    }
+
+    // Tool round: run every requested search concurrently, then number sources in call order (deterministic citations).
+    messages.push({ role: "assistant", content: res.content });
+    const runs = calls.map((c) => {
+      const parsed = c.name === "web_search" ? parseSearchInput(c.input, today) : { error: `unknown tool ${c.name}` };
+      if ("error" in parsed) return { c, parsed: null as null, err: parsed.error, p: Promise.resolve([]) };
+      emit({ type: "searching", query: parsed.query, after: parsed.after, recency: parsed.recency });
+      searches.push({ query: parsed.query, recency: parsed.recency, after: parsed.after, at: new Date().toISOString() });
+      return { c, parsed, err: null as string | null, p: deps.search.search(parsed, signal) };
+    });
+    const settled = await Promise.allSettled(runs.map((r) => r.p));
+    if (signal?.aborted) throw new Error("aborted");
+
+    const results: Block[] = runs.map((r, i) => {
+      const s = settled[i]!;
+      if (r.err) return { type: "tool_result", tool_use_id: r.c.id, content: `Error: ${r.err}`, is_error: true };
+      if (s.status === "rejected")
+        return { type: "tool_result", tool_use_id: r.c.id, content: `Search failed (${(s.reason as Error).message}). If you cannot verify, say so instead of guessing.`, is_error: true };
+      return { type: "tool_result", tool_use_id: r.c.id, content: formatResults(r.parsed!.query, s.value, registry) };
+    });
+    messages.push({ role: "user", content: results });
+    emit({ type: "reset" });
+  }
+
+  answer = answer.trim() || "I couldn't produce an answer. Please try again.";
+  const { answer: clean, cited } = reconcileCitations(answer, registry.byId);
+  emit({ type: "final", answer: clean, sources: cited });
+
+  const turn: Turn = { id: randomUUID(), sessionId, at: nowISO, tz, user: message, answer: clean, searches, sources: cited };
+  deps.store.append(turn);
+  emit({ type: "done", turnId: turn.id, ms: Date.now() - t0, firstTokenMs });
+  return turn;
+}

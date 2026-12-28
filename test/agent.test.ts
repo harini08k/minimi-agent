@@ -1,0 +1,134 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { resolvePastDays, localDay } from "../src/time.ts";
+import { buildMessages } from "../src/recall.ts";
+import { reconcileCitations } from "../src/cite.ts";
+import { CachedSearch, parseSearchInput, SourceRegistry } from "../src/search.ts";
+import { runTurn } from "../src/agent.ts";
+import { TurnStore } from "../src/store.ts";
+import type { AgentEvent, LLM, LLMRequest, LLMResponse, SearchHit, SearchParams, SearchProvider, Turn } from "../src/types.ts";
+
+const TZ = "Asia/Calcutta";
+const NOW = "2026-11-11T14:22:00Z"; // Wed 11 Nov 2026, 19:52 IST
+
+const turn = (id: string, at: string, user: string, answer = "ok"): Turn => ({ id, sessionId: "s", at, tz: TZ, user, answer, searches: [], sources: [] });
+
+test("date phrases resolve in code, in the user's timezone", () => {
+  const days = (s: string) => resolvePastDays(s, NOW, TZ).map((r) => r.day);
+  assert.ok(days("What did I ask you on 3 November?").includes("2026-11-03"));
+  assert.ok(days("last Tuesday I asked about Postgres").includes("2026-11-03") || days("last Tuesday I asked").includes("2026-11-10"));
+  assert.ok(days("yesterday").includes("2026-11-10"));
+  const mon = days("On Monday we shortlisted 5 CRM tools");
+  assert.deepEqual(mon.slice(0, 2), ["2026-11-09", "2026-11-02"]); // latest Monday + the one before (ambiguity kept)
+  assert.deepEqual(days("what will happen tomorrow"), []); // future is not recall
+});
+
+test("a late-evening local time lands on the right local day", () => {
+  assert.equal(localDay("2026-11-02T20:00:00Z", TZ), "2026-11-03"); // 01:30 IST next day
+});
+
+test("date recall pulls old turns even when they are outside the verbatim window", () => {
+  const turns: Turn[] = [turn("a", "2026-11-03T08:30:00Z", "Which managed Postgres host is cheapest for 50GB?", "Neon…")];
+  for (let i = 0; i < 8; i++) turns.push(turn("f" + i, `2026-11-0${4 + (i % 5)}T10:0${i}:00Z`, `filler question number ${i} about gardening`));
+  turns.sort((x, y) => x.at.localeCompare(y.at));
+  const b = buildMessages(turns, "What did I ask you on 3 November?", NOW, TZ);
+  assert.ok(b.recalled.some((t) => t.id === "a"));
+  const last = b.messages.at(-1)!.content as string;
+  assert.match(last, /Tue 3 Nov 2026/);
+  assert.match(last, /Postgres/);
+});
+
+test("topic recall works without any date", () => {
+  const turns: Turn[] = [turn("a", "2026-10-01T08:30:00Z", "Compare Postgres hosting pricing: Neon vs Supabase")];
+  for (let i = 0; i < 8; i++) turns.push(turn("f" + i, `2026-10-1${i}T10:00:00Z`, `unrelated chat about marathon training plan ${i}`));
+  const b = buildMessages(turns, "Has the Postgres hosting pricing changed?", NOW, TZ);
+  assert.ok(b.recalled.some((t) => t.id === "a"));
+});
+
+test("unknown day says so instead of inventing", () => {
+  const b = buildMessages([], "What did I ask on 3 November?", NOW, TZ);
+  assert.match(b.context, /0 recorded turn/);
+});
+
+test("citations: dangling markers are stripped, cited sources kept", () => {
+  const reg = new SourceRegistry(NOW);
+  reg.add({ title: "A", url: "https://a.com/x", content: "" });
+  reg.add({ title: "B", url: "https://b.com/y", content: "" });
+  const r = reconcileCitations("Price is $10 [1] and $20 [7].", reg.byId);
+  assert.equal(r.answer, "Price is $10 [1] and $20.");
+  assert.deepEqual(r.cited.map((s) => s.id), [1]);
+});
+
+test("search input: future `after` dates are dropped; empty query rejected", () => {
+  assert.deepEqual(parseSearchInput({ query: "x", after: "2030-01-01" }, "2026-11-11"), { query: "x" });
+  assert.deepEqual(parseSearchInput({ query: "x", after: "2026-11-03", recency: "week" }, "2026-11-11"), { query: "x", after: "2026-11-03", recency: "week" });
+  assert.ok("error" in parseSearchInput({ query: "  " }, "2026-11-11"));
+});
+
+test("cache de-duplicates in-flight identical queries and never caches failures", async () => {
+  let calls = 0, fail = true;
+  const inner: SearchProvider = { async search() { calls++; await new Promise((r) => setTimeout(r, 5)); if (fail) throw new Error("boom"); return []; } };
+  const c = new CachedSearch(inner);
+  await Promise.allSettled([c.search({ query: "Q" }), c.search({ query: "q" })]);
+  assert.equal(calls, 1);
+  fail = false;
+  await c.search({ query: "q" });
+  assert.equal(calls, 2); // failure was not cached
+  await c.search({ query: "q" });
+  assert.equal(calls, 2); // success was
+});
+
+test("agent loop: parallel searches, deterministic citation numbers, bad citations stripped, turn persisted", async () => {
+  const seen: LLMRequest[] = [];
+  let step = 0;
+  const llm: LLM = {
+    async stream(req, onText): Promise<LLMResponse> {
+      seen.push(JSON.parse(JSON.stringify(req)));
+      if (step++ === 0)
+        return { stopReason: "tool_use", content: [
+          { type: "tool_use", id: "t1", name: "web_search", input: { query: "HubSpot pricing", after: "2026-11-09" } },
+          { type: "tool_use", id: "t2", name: "web_search", input: { query: "Pipedrive pricing" } },
+        ] };
+      const text = "HubSpot changed X [1]. Pipedrive unchanged [2]. Made-up [9].";
+      onText(text);
+      return { stopReason: "end_turn", content: [{ type: "text", text }] };
+    },
+  };
+  const order: string[] = [];
+  const search: SearchProvider = {
+    async search(p: SearchParams): Promise<SearchHit[]> {
+      order.push(p.query);
+      await new Promise((r) => setTimeout(r, p.query.startsWith("HubSpot") ? 20 : 1)); // finishes second
+      return [{ title: p.query, url: `https://ex.com/${encodeURIComponent(p.query)}`, content: "c" }];
+    },
+  };
+  const store = new TurnStore(null);
+  const events: AgentEvent[] = [];
+  const t = await runTurn({ llm, search, store }, { sessionId: "s", message: "Any CRM pricing changes?", tz: TZ, nowISO: NOW }, (e) => events.push(e));
+
+  assert.equal(order.length, 2);
+  assert.equal(t.answer, "HubSpot changed X [1]. Pipedrive unchanged [2]. Made-up.");
+  assert.deepEqual(t.sources.map((s) => [s.id, s.title]), [[1, "HubSpot pricing"], [2, "Pipedrive pricing"]]); // call order, not completion order
+  assert.equal(t.searches[0]!.after, "2026-11-09");
+  assert.equal(store.list("s").length, 1);
+  assert.ok(events.some((e) => e.type === "reset"));
+  assert.equal(events.at(-1)!.type, "done");
+  // the model saw the clock block + the tool results
+  assert.match(JSON.stringify(seen[0]!.messages), /Wed 11 Nov 2026, 19:52/);
+  assert.match(JSON.stringify(seen[1]!.messages), /search_results/);
+});
+
+test("search failure is passed to the model as an error, not thrown", async () => {
+  let step = 0;
+  const llm: LLM = {
+    async stream(req): Promise<LLMResponse> {
+      if (step++ === 0) return { stopReason: "tool_use", content: [{ type: "tool_use", id: "t", name: "web_search", input: { query: "x" } }] };
+      const last = req.messages.at(-1)!.content as Array<{ is_error?: boolean }>;
+      assert.equal(last[0]!.is_error, true);
+      return { stopReason: "end_turn", content: [{ type: "text", text: "I couldn't verify that." }] };
+    },
+  };
+  const search: SearchProvider = { async search() { throw new Error("down"); } };
+  const t = await runTurn({ llm, search, store: new TurnStore(null) }, { sessionId: "s", message: "q", tz: TZ, nowISO: NOW }, () => {});
+  assert.equal(t.answer, "I couldn't verify that.");
+});

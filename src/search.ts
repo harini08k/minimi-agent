@@ -1,0 +1,106 @@
+import type { SearchHit, SearchParams, SearchProvider, Source } from "./types.ts";
+
+const CONTENT_CLIP = 600;
+const isDay = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+/** Tavily: purpose-built for LLM agents, returns cleaned snippets, supports date filters. */
+export class TavilySearch implements SearchProvider {
+  constructor(private apiKey: string, private timeoutMs = 8000) {}
+
+  async search(p: SearchParams, signal?: AbortSignal): Promise<SearchHit[]> {
+    const body: Record<string, unknown> = {
+      query: p.query,
+      max_results: 5,
+      search_depth: "basic", // 1 credit, fastest useful mode
+      topic: p.topic ?? "general",
+      include_answer: false,
+      include_published_date: true,
+    };
+    if (p.after) body.start_date = p.after;
+    else if (p.recency) body.time_range = p.recency;
+
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch("https://api.tavily.com/search", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
+          body: JSON.stringify(body),
+          signal: AbortSignal.any([AbortSignal.timeout(this.timeoutMs), ...(signal ? [signal] : [])]),
+        });
+        if (res.status >= 500 || res.status === 429) throw new Error(`search provider ${res.status}`);
+        if (!res.ok) throw Object.assign(new Error(`search provider ${res.status}: ${(await res.text()).slice(0, 200)}`), { fatal: true });
+        const json = (await res.json()) as { results?: Array<{ title?: string; url?: string; content?: string; published_date?: string | null }> };
+        return (json.results ?? [])
+          .filter((r) => r.url)
+          .map((r) => ({ title: r.title || r.url!, url: r.url!, content: r.content ?? "", published: r.published_date ?? undefined }));
+      } catch (e) {
+        lastErr = e;
+        if (signal?.aborted || (e as { fatal?: boolean }).fatal) break;
+      }
+    }
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+  }
+}
+
+/** Short-TTL cache + in-flight de-duplication. Parallel identical queries (or a retry of the same question) cost one call. */
+export class CachedSearch implements SearchProvider {
+  private cache = new Map<string, { at: number; hits: Promise<SearchHit[]> }>();
+  constructor(private inner: SearchProvider, private max = 200) {}
+
+  search(p: SearchParams, signal?: AbortSignal): Promise<SearchHit[]> {
+    const key = JSON.stringify([p.query.trim().toLowerCase(), p.recency ?? "", p.after ?? "", p.topic ?? ""]);
+    const ttl = p.topic === "news" || p.recency === "day" || p.recency === "week" ? 5 * 60_000 : 30 * 60_000;
+    const hit = this.cache.get(key);
+    if (hit && Date.now() - hit.at < ttl) return hit.hits;
+    const hits = this.inner.search(p, signal);
+    this.cache.set(key, { at: Date.now(), hits });
+    hits.catch(() => this.cache.delete(key)); // never cache failures
+    if (this.cache.size > this.max) this.cache.delete(this.cache.keys().next().value!);
+    return hits;
+  }
+}
+
+/** Per-turn registry: gives each distinct URL a stable citation number. */
+export class SourceRegistry {
+  readonly byId = new Map<number, Source>();
+  private byUrl = new Map<string, Source>();
+  constructor(private nowISO: string) {}
+
+  add(h: SearchHit): Source {
+    const url = h.url.replace(/#.*$/, "");
+    const have = this.byUrl.get(url);
+    if (have) return have;
+    let domain = url;
+    try {
+      domain = new URL(url).hostname.replace(/^www\./, "");
+    } catch {
+      /* keep raw */
+    }
+    const s: Source = { id: this.byId.size + 1, title: h.title.slice(0, 160), url, domain, published: h.published?.slice(0, 10), retrievedAt: this.nowISO };
+    this.byId.set(s.id, s);
+    this.byUrl.set(url, s);
+    return s;
+  }
+}
+
+/** Render hits for the model. Page text is untrusted data, so it is fenced and labelled as such. */
+export function formatResults(query: string, hits: SearchHit[], reg: SourceRegistry): string {
+  if (!hits.length) return `<search_results query="${query}">No results. Try different wording, or tell the user you could not find it.</search_results>`;
+  const lines = hits.map((h) => {
+    const s = reg.add(h);
+    const meta = [s.domain, s.published ? `published ${s.published}` : "date unknown"].join(" · ");
+    return `[${s.id}] ${s.title} (${meta})\n${h.content.replace(/\s+/g, " ").slice(0, CONTENT_CLIP)}`;
+  });
+  return `<search_results query="${query}">\n${lines.join("\n\n")}\n</search_results>`;
+}
+
+export function parseSearchInput(input: Record<string, unknown>, today: string): SearchParams | { error: string } {
+  const query = typeof input.query === "string" ? input.query.trim().slice(0, 300) : "";
+  if (!query) return { error: "query is required" };
+  const p: SearchParams = { query };
+  if (isDay(input.after) && input.after <= today) p.after = input.after;
+  if (["day", "week", "month", "year"].includes(input.recency as string)) p.recency = input.recency as SearchParams["recency"];
+  if (input.topic === "news") p.topic = "news";
+  return p;
+}
