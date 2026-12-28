@@ -1,6 +1,12 @@
 import type { SearchHit, SearchParams, SearchProvider, Source } from "./types.ts";
 
 const CONTENT_CLIP = 600;
+/** Providers return dates in mixed formats ("Tue, 17 Nov 2026 14:00:00 GMT", ISO...). Normalise to YYYY-MM-DD or drop. */
+export function normDate(s?: string | null): string | undefined {
+  if (!s) return undefined;
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? undefined : d.toISOString().slice(0, 10);
+}
 const isDay = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 /** Tavily: purpose-built for LLM agents, returns cleaned snippets, supports date filters. */
@@ -33,7 +39,7 @@ export class TavilySearch implements SearchProvider {
         const json = (await res.json()) as { results?: Array<{ title?: string; url?: string; content?: string; published_date?: string | null }> };
         return (json.results ?? [])
           .filter((r) => r.url)
-          .map((r) => ({ title: r.title || r.url!, url: r.url!, content: r.content ?? "", published: r.published_date ?? undefined }));
+          .map((r) => ({ title: r.title || r.url!, url: r.url!, content: r.content ?? "", published: normDate(r.published_date) }));
       } catch (e) {
         lastErr = e;
         if (signal?.aborted || (e as { fatal?: boolean }).fatal) break;

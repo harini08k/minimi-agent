@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { resolvePastDays, localDay } from "../src/time.ts";
 import { buildMessages } from "../src/recall.ts";
 import { reconcileCitations } from "../src/cite.ts";
-import { CachedSearch, parseSearchInput, SourceRegistry } from "../src/search.ts";
+import { CachedSearch, normDate, parseSearchInput, SourceRegistry } from "../src/search.ts";
 import { runTurn } from "../src/agent.ts";
 import { TurnStore } from "../src/store.ts";
 import type { AgentEvent, LLM, LLMRequest, LLMResponse, SearchHit, SearchParams, SearchProvider, Turn } from "../src/types.ts";
@@ -57,6 +57,21 @@ test("citations: dangling markers are stripped, cited sources kept", () => {
   const r = reconcileCitations("Price is $10 [1] and $20 [7].", reg.byId);
   assert.equal(r.answer, "Price is $10 [1] and $20.");
   assert.deepEqual(r.cited.map((s) => s.id), [1]);
+});
+
+test("citations are renumbered 1..n in order of first appearance (no gaps)", () => {
+  const reg = new SourceRegistry(NOW);
+  for (const [t, u] of [["A", "a"], ["B", "b"], ["C", "c"], ["D", "d"]]) reg.add({ title: t!, url: `https://${u}.com`, content: "" });
+  const r = reconcileCitations("X [4] [2]. Y [4].", reg.byId);
+  assert.equal(r.answer, "X [1] [2]. Y [1].");
+  assert.deepEqual(r.cited.map((s) => [s.id, s.title]), [[1, "D"], [2, "B"]]);
+});
+
+test("published dates are normalised to YYYY-MM-DD", () => {
+  assert.equal(normDate("Tue, 17 Nov 2026 14:00:00 GMT"), "2026-11-17");
+  assert.equal(normDate("2026-11-03T08:00:00Z"), "2026-11-03");
+  assert.equal(normDate("garbage"), undefined);
+  assert.equal(normDate(null), undefined);
 });
 
 test("search input: future `after` dates are dropped; empty query rejected", () => {
