@@ -12,6 +12,7 @@ export interface SearchCall {
   query: string;
   recency?: string;
   after?: string;
+  domains?: string[];
   at: string; // ISO UTC
 }
 
@@ -68,6 +69,7 @@ export interface SearchParams {
   recency?: "day" | "week" | "month" | "year";
   after?: string; // YYYY-MM-DD
   topic?: "general" | "news";
+  domains?: string[]; // restrict to these sites, e.g. the company's own domain
 }
 
 export interface SearchHit {
@@ -83,7 +85,7 @@ export interface SearchProvider {
 
 // ---- Events streamed to the UI ----
 export type AgentEvent =
-  | { type: "searching"; query: string; after?: string; recency?: string }
+  | { type: "searching"; query: string; after?: string; recency?: string; domains?: string[] }
   | { type: "delta"; text: string }
   | { type: "reset" } // a tool round finished: drop any pre-search text from the bubble
   | { type: "final"; answer: string; sources: Source[] } // validated answer + only the sources it cites

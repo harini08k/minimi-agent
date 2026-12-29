@@ -58,8 +58,8 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
     const runs = calls.map((c) => {
       const parsed = c.name === "web_search" ? parseSearchInput(c.input, today) : { error: `unknown tool ${c.name}` };
       if ("error" in parsed) return { c, parsed: null as null, err: parsed.error, p: Promise.resolve([]) };
-      emit({ type: "searching", query: parsed.query, after: parsed.after, recency: parsed.recency });
-      searches.push({ query: parsed.query, recency: parsed.recency, after: parsed.after, at: new Date().toISOString() });
+      emit({ type: "searching", query: parsed.query, after: parsed.after, recency: parsed.recency, domains: parsed.domains });
+      searches.push({ query: parsed.query, recency: parsed.recency, after: parsed.after, domains: parsed.domains, at: new Date().toISOString() });
       return { c, parsed, err: null as string | null, p: deps.search.search(parsed, signal) };
     });
     const settled = await Promise.allSettled(runs.map((r) => r.p));
@@ -70,7 +70,7 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
       if (r.err) return { type: "tool_result", tool_use_id: r.c.id, content: `Error: ${r.err}`, is_error: true };
       if (s.status === "rejected")
         return { type: "tool_result", tool_use_id: r.c.id, content: `Search failed (${(s.reason as Error).message}). If you cannot verify, say so instead of guessing.`, is_error: true };
-      return { type: "tool_result", tool_use_id: r.c.id, content: formatResults(r.parsed!.query, s.value, registry) };
+      return { type: "tool_result", tool_use_id: r.c.id, content: formatResults(r.parsed!.query, s.value, registry, r.parsed!.domains) };
     });
     messages.push({ role: "user", content: results });
     emit({ type: "reset" });

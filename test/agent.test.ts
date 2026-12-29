@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { resolvePastDays, localDay } from "../src/time.ts";
 import { buildMessages } from "../src/recall.ts";
 import { reconcileCitations } from "../src/cite.ts";
-import { CachedSearch, normDate, parseSearchInput, SourceRegistry } from "../src/search.ts";
+import { CachedSearch, normDate, parseSearchInput, SourceRegistry, TavilySearch } from "../src/search.ts";
 import { runTurn } from "../src/agent.ts";
 import { TurnStore } from "../src/store.ts";
 import type { AgentEvent, LLM, LLMRequest, LLMResponse, SearchHit, SearchParams, SearchProvider, Turn } from "../src/types.ts";
@@ -78,6 +78,31 @@ test("search input: future `after` dates are dropped; empty query rejected", () 
   assert.deepEqual(parseSearchInput({ query: "x", after: "2030-01-01" }, "2026-11-11"), { query: "x" });
   assert.deepEqual(parseSearchInput({ query: "x", after: "2026-11-03", recency: "week" }, "2026-11-11"), { query: "x", after: "2026-11-03", recency: "week" });
   assert.ok("error" in parseSearchInput({ query: "  " }, "2026-11-11"));
+});
+
+test("domains: sanitised, capped at 3, junk dropped", () => {
+  const p = parseSearchInput({ query: "x", domains: ["https://IR.Netflix.net/leadership", "bad domain", "about.netflix.com", 7, "a.com", "b.com"] }, "2026-11-11");
+  assert.deepEqual(p, { query: "x", domains: ["ir.netflix.net", "about.netflix.com", "a.com"] });
+  assert.deepEqual(parseSearchInput({ query: "x", domains: ["nope"] }, "2026-11-11"), { query: "x" });
+});
+
+test("Tavily request carries include_domains and the cache keys on them", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_u: unknown, init: { body: string }) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ results: [] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const c = new CachedSearch(new TavilySearch("k"));
+    await c.search({ query: "q", domains: ["ir.netflix.net"] });
+    await c.search({ query: "q" });
+    assert.equal(bodies.length, 2); // different cache keys
+    assert.deepEqual(bodies[0]!.include_domains, ["ir.netflix.net"]);
+    assert.equal(bodies[1]!.include_domains, undefined);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test("cache de-duplicates in-flight identical queries and never caches failures", async () => {

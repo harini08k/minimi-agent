@@ -13,6 +13,7 @@ export const SEARCH_TOOL: ToolDef = {
       after: { type: "string", description: "YYYY-MM-DD. Only results published after this date. Use for change/news-since questions." },
       recency: { type: "string", enum: ["day", "week", "month", "year"], description: "Only results from the last day/week/month/year. Ignored if `after` is set." },
       topic: { type: "string", enum: ["general", "news"], description: "'news' for announcements, launches, breaking events." },
+      domains: { type: "array", items: { type: "string" }, maxItems: 3, description: "Only search these sites, e.g. ['ir.netflix.net', 'about.netflix.com'] or a vendor's pricing/docs domain. Use it to check a primary source. If it returns nothing, retry once without it." },
     },
     required: ["query"],
   },
@@ -33,7 +34,7 @@ Search when the answer depends on anything that can change or that you are not s
 - Make queries short and specific. Run independent lookups in parallel in the same step. Do not write any text before a search; just call the tool.
 - At most two rounds of searching. If results are thin, reformulate once, then answer with what you have and say what is missing.
 - Prefer primary sources (official pricing pages, changelogs, release notes, filings) over blogs and aggregators. When sources disagree, say so and prefer the primary or most recent one.
-- For "who/what is current" questions (a role, a price, a plan, a version), if the first results are only secondary (blogs, aggregators, SEO pages), use your second round to search for the primary source (the company's own site, investor relations, newsroom, pricing page, changelog) instead of finishing with a caveat. Only say a primary source could not be checked if that search also fails.
+- For "who/what is current" questions (a role, a price, a plan, a version), if the first results are only secondary (blogs, aggregators, SEO pages), use your second round to search the primary source (the company's own site, investor relations, newsroom, pricing page, changelog), restricting the search with \`domains\` when you know the official domain, instead of finishing with a caveat. Describe what you actually did: if you searched the official site and nothing relevant came back, say "the company's own pages did not show up in search", never "I did not check".
 
 # "Has anything changed since…?" and "Is your answer still correct?"
 These are the core cases. Do this:
