@@ -39,7 +39,7 @@ message ─► resolve dates in code (chrono, user's tz) ─► rebuild <clock><
 | "Last Tuesday… changed since?" | 3.2 s | 5.1 s | 3 |
 | 5 items "changed since?" | 6.3 s | 8.1 s | 6 |
 
-**Default is Haiku 5.5.** One Sonnet 5.5 pass was equally correct but 2 to 3 times slower (5 to 8 s for one fact, up to 17 s on the hardest cases) and about 20 times the cost per turn. `MODEL` switches it. Moving the primary-source search into the first step cut a current-fact answer from 6.0 s to 3.8 s.
+**Default is Haiku 5.5.** One Sonnet 5.5 pass met the same behaviour checks except my 12 s limit on two cases: 5 to 8 s for one fact, 15 to 17 s on the hardest, about 20 times the cost per turn. Its answers were sometimes more careful (it noticed an earlier reply had no prices to compare against). The eval does not grade factual accuracy, so I chose on speed and cost. `MODEL` switches it. Moving the primary-source search into the first step cut a current-fact answer from 6.0 s to 3.8 s.
 
 ## Limits
 Trusts Tavily's `published_date`. Snippets, not full pages, so vendor pricing pages often do not surface and the agent says so. Recall is lexical. The eval checks behaviour, not factual correctness. One process, no auth.
