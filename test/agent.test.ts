@@ -45,6 +45,16 @@ test("topic recall works without any date", () => {
   assert.ok(b.recalled.some((t) => t.id === "a"));
 });
 
+test("older verbatim history is clipped, the last two turns stay whole", () => {
+  const long = "x".repeat(3000);
+  const turns: Turn[] = [];
+  for (let i = 0; i < 6; i++) turns.push(turn("t" + i, `2026-11-0${i + 1}T10:00:00Z`, `question ${i} about topic${i}`, long));
+  const { messages } = buildMessages(turns, "hello", NOW, TZ);
+  const assistants = messages.filter((m) => m.role === "assistant").map((m) => (m.content as string).length);
+  assert.ok(assistants.slice(0, 4).every((n) => n <= 701));
+  assert.deepEqual(assistants.slice(4), [3000, 3000]);
+});
+
 test("unknown day says so instead of inventing", () => {
   const b = buildMessages([], "What did I ask on 3 November?", NOW, TZ);
   assert.match(b.context, /0 recorded turn/);
