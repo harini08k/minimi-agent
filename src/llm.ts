@@ -7,11 +7,31 @@ export class AnthropicLLM implements LLM {
     this.client = new Anthropic({ apiKey });
   }
 
+  // Thinking tokens count toward max_tokens and add seconds of latency. This agent wants fast, direct answers,
+  // so thinking is switched off explicitly (what an omitted `thinking` means depends on the model).
+  private thinking = process.env.THINKING === "adaptive" ? ({ type: "adaptive" } as const) : ({ type: "disabled" } as const);
+  private thinkingRejected = false;
+
   async stream(req: LLMRequest, onText: (t: string) => void): Promise<LLMResponse> {
+    try {
+      return await this.once(req, onText, !this.thinkingRejected);
+    } catch (e) {
+      // Some model versions reject an explicit `thinking` field: remember it and retry once without.
+      const err = e as { status?: number; message?: string };
+      if (!this.thinkingRejected && err.status === 400 && /thinking/i.test(err.message ?? "")) {
+        this.thinkingRejected = true;
+        return this.once(req, onText, false);
+      }
+      throw e;
+    }
+  }
+
+  private async once(req: LLMRequest, onText: (t: string) => void, withThinking: boolean): Promise<LLMResponse> {
     const stream = this.client.messages.stream(
       {
         model: this.model,
         max_tokens: this.maxTokens,
+        ...(withThinking ? { thinking: this.thinking } : {}),
         // Static prefix (tools + system) is prompt-cached: the per-turn cost is just the memory block and the new message.
         system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
         tools: req.tools as never,
@@ -28,6 +48,7 @@ export class AnthropicLLM implements LLM {
       else if (b.type === "tool_use") content.push({ type: "tool_use", id: b.id, name: b.name, input: b.input as Record<string, unknown> });
     }
     const stopReason = final.stop_reason === "tool_use" ? "tool_use" : final.stop_reason === "max_tokens" ? "max_tokens" : final.stop_reason === "end_turn" ? "end_turn" : "other";
-    return { content, stopReason };
+    const u = final.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null } | undefined;
+    return { content, stopReason, usage: { input: u?.input_tokens ?? 0, output: u?.output_tokens ?? 0, cacheRead: u?.cache_read_input_tokens ?? 0 } };
   }
 }

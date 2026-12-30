@@ -60,7 +60,7 @@ app.post("/api/chat", async (req, res) => {
   res.on("close", () => !res.writableEnded && ac.abort());
 
   try {
-    await serialize(sessionId, () => runTurn(deps, { sessionId, message: message.trim(), tz: zone, nowISO }, (e) => { if (e.type === "done") console.log(`turn ${e.ms}ms (first token ${e.firstTokenMs}ms): ` + e.trace.map((t) => `${t.kind} ${t.ms}`).join(" + ")); send(e); }, ac.signal));
+    await serialize(sessionId, () => runTurn(deps, { sessionId, message: message.trim(), tz: zone, nowISO }, (e) => { if (e.type === "done") console.log(`turn ${e.ms}ms (first token ${e.firstTokenMs}ms): ` + e.trace.map((t) => `${t.kind} ${t.ms}`).join(" + ") + ` | tokens in ${e.tokens.in} out ${e.tokens.out}${e.truncated ? " | TRUNCATED" : ""}`); send(e); }, ac.signal));
   } catch (e) {
     if (!ac.signal.aborted) {
       console.error("turn failed:", e);

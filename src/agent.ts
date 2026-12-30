@@ -9,6 +9,8 @@ import type { TurnStore } from "./store.ts";
 
 const MAX_STEPS = 4; // model calls per turn: up to 3 tool rounds + a forced final answer
 const MAX_SEARCHES = 8;
+const MAX_PER_STEP = 6; // parallel calls allowed in one step; more only bloats the prompt and the bill
+const CLIP_WIDE = 350; // snippet length when a step fans out into many searches
 
 export interface AgentDeps {
   llm: LLM;
@@ -35,6 +37,8 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
   const searches: SearchCall[] = [];
   let answer = "";
   const trace: Array<{ kind: "llm" | "search"; ms: number }> = [];
+  const tokens = { in: 0, out: 0 };
+  let truncated = false;
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const lastStep = step === MAX_STEPS - 1 || searches.length >= MAX_SEARCHES;
@@ -50,15 +54,20 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
     );
 
     trace.push({ kind: "llm", ms: Date.now() - tLlm });
+    tokens.in += (res.usage?.input ?? 0) + (res.usage?.cacheRead ?? 0);
+    tokens.out += res.usage?.output ?? 0;
     const calls = res.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
     if (res.stopReason !== "tool_use" || calls.length === 0 || lastStep) {
+      truncated = res.stopReason === "max_tokens";
       answer = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("") || stepText;
       break;
     }
 
     // Tool round: run every requested search concurrently, then number sources in call order (deterministic citations).
     messages.push({ role: "assistant", content: res.content });
-    const runs = calls.map((c) => {
+    firstTokenMs = null; // anything streamed so far was pre-search chatter that the UI is about to discard
+    const runs = calls.map((c, idx) => {
+      if (idx >= MAX_PER_STEP) return { c, parsed: null as null, err: `skipped: at most ${MAX_PER_STEP} searches per step. Prioritise the most important ones.`, p: Promise.resolve([]) };
       const parsed = c.name === "web_search" ? parseSearchInput(c.input, today) : { error: `unknown tool ${c.name}` };
       if ("error" in parsed) return { c, parsed: null as null, err: parsed.error, p: Promise.resolve([]) };
       emit({ type: "searching", query: parsed.query, after: parsed.after, recency: parsed.recency, domains: parsed.domains });
@@ -75,18 +84,19 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
       if (r.err) return { type: "tool_result", tool_use_id: r.c.id, content: `Error: ${r.err}`, is_error: true };
       if (s.status === "rejected")
         return { type: "tool_result", tool_use_id: r.c.id, content: `Search failed (${(s.reason as Error).message}). If you cannot verify, say so instead of guessing.`, is_error: true };
-      return { type: "tool_result", tool_use_id: r.c.id, content: formatResults(r.parsed!.query, s.value, registry, r.parsed!.domains) };
+      return { type: "tool_result", tool_use_id: r.c.id, content: formatResults(r.parsed!.query, s.value, registry, r.parsed!.domains, runs.length > 4 ? CLIP_WIDE : undefined) };
     });
     messages.push({ role: "user", content: results });
     emit({ type: "reset" });
   }
 
   answer = answer.trim() || "I couldn't produce an answer. Please try again.";
+  if (truncated) answer += "\n\n_(My answer was cut off at the length limit. Ask me to continue.)_";
   const { answer: clean, cited } = reconcileCitations(answer, registry.byId);
   emit({ type: "final", answer: clean, sources: cited });
 
   const turn: Turn = { id: randomUUID(), sessionId, at: nowISO, tz, user: message, answer: clean, searches, sources: cited };
   deps.store.append(turn);
-  emit({ type: "done", turnId: turn.id, ms: Date.now() - t0, firstTokenMs, trace });
+  emit({ type: "done", turnId: turn.id, ms: Date.now() - t0, firstTokenMs, trace, tokens, truncated });
   return turn;
 }

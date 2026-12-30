@@ -56,6 +56,7 @@ export interface LLMRequest {
 export interface LLMResponse {
   content: Block[];
   stopReason: "end_turn" | "tool_use" | "max_tokens" | "other";
+  usage?: { input: number; output: number; cacheRead: number };
 }
 
 export interface LLM {
@@ -90,5 +91,5 @@ export type AgentEvent =
   | { type: "delta"; text: string }
   | { type: "reset" } // a tool round finished: drop any pre-search text from the bubble
   | { type: "final"; answer: string; sources: Source[] } // validated answer + only the sources it cites
-  | { type: "done"; turnId: string; ms: number; firstTokenMs: number | null; trace: Array<{ kind: "llm" | "search"; ms: number }> }
+  | { type: "done"; turnId: string; ms: number; firstTokenMs: number | null; trace: Array<{ kind: "llm" | "search"; ms: number }>; tokens: { in: number; out: number }; truncated: boolean }
   | { type: "error"; message: string };

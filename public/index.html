@@ -93,7 +93,7 @@ async function send(text) {
         else if (e.type === "reset") { raw = ""; body.innerHTML = ""; }
         else if (e.type === "searching") { chips.insertAdjacentHTML("beforeend", `<span class="chip live">searching: ${esc(e.query)}${e.after ? " (since " + esc(e.after) + ")" : ""}${e.domains ? " on " + esc(e.domains.join(", ")) : ""}</span>`); }
         else if (e.type === "final") { raw = e.answer; body.innerHTML = md(raw, e.sources); showSources(bot, e.sources); chips.querySelectorAll(".live").forEach((c) => c.classList.remove("live")); }
-        else if (e.type === "done") { $("#meta").textContent = `first token ${e.firstTokenMs ?? "–"} ms · total ${e.ms} ms · ` + (e.trace || []).map((t) => `${t.kind} ${t.ms}`).join(" + "); }
+        else if (e.type === "done") { $("#meta").textContent = `first token ${e.firstTokenMs ?? "–"} ms · total ${e.ms} ms · ` + (e.trace || []).map((t) => `${t.kind} ${t.ms}`).join(" + ") + (e.tokens ? ` · tokens ${e.tokens.in} in / ${e.tokens.out} out` : ""); }
         else if (e.type === "error") { body.innerHTML = `<em>${esc(e.message)}</em>`; }
       }
     }

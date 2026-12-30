@@ -206,3 +206,57 @@ test("search failure is passed to the model as an error, not thrown", async () =
   const t = await runTurn({ llm, search, store: new TurnStore(null) }, { sessionId: "s", message: "q", tz: TZ, nowISO: NOW }, () => {});
   assert.equal(t.answer, "I couldn't verify that.");
 });
+
+test("at most 6 searches per step; extra tool calls get an error result instead of running", async () => {
+  let step = 0;
+  let seenResults: Array<{ is_error?: boolean; content: string }> = [];
+  const llm: LLM = {
+    async stream(req): Promise<LLMResponse> {
+      if (step++ === 0)
+        return { stopReason: "tool_use", content: Array.from({ length: 9 }, (_, i) => ({ type: "tool_use" as const, id: "t" + i, name: "web_search", input: { query: "q" + i } })) };
+      seenResults = req.messages.at(-1)!.content as typeof seenResults;
+      return { stopReason: "end_turn", content: [{ type: "text", text: "ok" }], usage: { input: 100, output: 10, cacheRead: 0 } };
+    },
+  };
+  let calls = 0;
+  const search: SearchProvider = { async search() { calls++; return []; } };
+  await runTurn({ llm, search, store: new TurnStore(null) }, { sessionId: "s", message: "compare nine", tz: TZ, nowISO: NOW }, () => {});
+  assert.equal(calls, 6);
+  assert.equal(seenResults.length, 9); // every tool_use still gets a tool_result
+  assert.equal(seenResults.filter((r) => r.is_error).length, 3);
+});
+
+test("a cut-off answer is flagged, and tokens are summed", async () => {
+  const llm: LLM = {
+    async stream(_r, onText): Promise<LLMResponse> {
+      onText("Half an ans");
+      return { stopReason: "max_tokens", content: [{ type: "text", text: "Half an ans" }], usage: { input: 500, output: 2048, cacheRead: 100 } };
+    },
+  };
+  const events: AgentEvent[] = [];
+  const t = await runTurn({ llm, search: { async search() { return []; } }, store: new TurnStore(null) }, { sessionId: "s", message: "q", tz: TZ, nowISO: NOW }, (e) => events.push(e));
+  assert.match(t.answer, /cut off/);
+  const done = events.at(-1) as Extract<AgentEvent, { type: "done" }>;
+  assert.deepEqual(done.tokens, { in: 600, out: 2048 });
+  assert.equal(done.truncated, true);
+});
+
+test("first-token time ignores pre-search chatter that gets discarded", async () => {
+  let step = 0;
+  const llm: LLM = {
+    async stream(_r, onText): Promise<LLMResponse> {
+      if (step++ === 0) {
+        onText("Let me search…");
+        return { stopReason: "tool_use", content: [{ type: "tool_use", id: "t", name: "web_search", input: { query: "q" } }] };
+      }
+      await new Promise((r) => setTimeout(r, 30));
+      onText("Answer");
+      return { stopReason: "end_turn", content: [{ type: "text", text: "Answer" }] };
+    },
+  };
+  const search: SearchProvider = { async search() { await new Promise((r) => setTimeout(r, 30)); return []; } };
+  const events: AgentEvent[] = [];
+  await runTurn({ llm, search, store: new TurnStore(null) }, { sessionId: "s", message: "q", tz: TZ, nowISO: NOW }, (e) => events.push(e));
+  const done = events.at(-1) as Extract<AgentEvent, { type: "done" }>;
+  assert.ok(done.firstTokenMs! >= 55, `firstTokenMs was ${done.firstTokenMs}`);
+});

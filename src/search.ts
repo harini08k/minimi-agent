@@ -101,7 +101,7 @@ export class SourceRegistry {
 }
 
 /** Render hits for the model. Page text is untrusted data, so it is fenced and labelled as such. */
-export function formatResults(query: string, hits: SearchHit[], reg: SourceRegistry, domains?: string[]): string {
+export function formatResults(query: string, hits: SearchHit[], reg: SourceRegistry, domains?: string[], clip = CONTENT_CLIP): string {
   if (!hits.length) {
     const hint = domains?.length ? `Nothing found on ${domains.join(", ")}. Retry once without \`domains\`, and if you still cannot find a primary source, say the site's own pages did not surface.` : "Try different wording, or tell the user you could not find it.";
     return `<search_results query="${query}">No results. ${hint}</search_results>`;
@@ -109,7 +109,7 @@ export function formatResults(query: string, hits: SearchHit[], reg: SourceRegis
   const lines = hits.map((h) => {
     const s = reg.add(h);
     const meta = [s.domain, s.published ? `published ${s.published}` : "date unknown"].join(" · ");
-    return `[${s.id}] ${s.title} (${meta})\n${h.content.replace(/\s+/g, " ").slice(0, CONTENT_CLIP)}`;
+    return `[${s.id}] ${s.title} (${meta})\n${h.content.replace(/\s+/g, " ").slice(0, clip)}`;
   });
   return `<search_results query="${query}">\n${lines.join("\n\n")}\n</search_results>`;
 }
