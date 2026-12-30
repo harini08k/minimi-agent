@@ -12,7 +12,25 @@ export class AnthropicLLM implements LLM {
   private thinking = process.env.THINKING === "adaptive" ? ({ type: "adaptive" } as const) : ({ type: "disabled" } as const);
   private thinkingRejected = false;
 
+  // Some models (e.g. Sonnet 5.5) reject tool_choice "any". Remember it and fall back; the agent loop has its own
+  // model-independent guard (a nudge) for questions that must be searched, so correctness never depends on this flag.
+  private forceToolRejected = false;
+
   async stream(req: LLMRequest, onText: (t: string) => void): Promise<LLMResponse> {
+    const r = this.forceToolRejected ? { ...req, forceTool: false } : req;
+    try {
+      return await this.attempt(r, onText);
+    } catch (e) {
+      const err = e as { status?: number; message?: string };
+      if (r.forceTool && err.status === 400 && /tool_choice/i.test(err.message ?? "")) {
+        this.forceToolRejected = true;
+        return this.attempt({ ...req, forceTool: false }, onText);
+      }
+      throw e;
+    }
+  }
+
+  private async attempt(req: LLMRequest, onText: (t: string) => void): Promise<LLMResponse> {
     try {
       return await this.once(req, onText, !this.thinkingRejected);
     } catch (e) {

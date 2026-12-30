@@ -314,3 +314,24 @@ test("a change question forces a tool call on the first step only, even when his
   await runTurn({ llm, search, store: new TurnStore(null) }, { sessionId: "s", message: "Has anything changed since Monday?", tz: TZ, nowISO: NOW }, () => {});
   assert.deepEqual(flags, [[true, false], [false, false]]);
 });
+
+test("if the model ignores forceTool and answers from memory, the loop nudges it to search", async () => {
+  const seen: string[] = [];
+  let step = 0;
+  const llm: LLM = {
+    async stream(req, onText): Promise<LLMResponse> {
+      seen.push(JSON.stringify(req.messages.at(-1)));
+      if (step === 0) { step++; onText("From memory: nothing changed."); return { stopReason: "end_turn", content: [{ type: "text", text: "From memory: nothing changed." }] }; }
+      if (step === 1) { step++; return { stopReason: "tool_use", content: [{ type: "tool_use", id: "t", name: "web_search", input: { query: "q" } }] }; }
+      onText("Fresh [1]");
+      return { stopReason: "end_turn", content: [{ type: "text", text: "Fresh [1]" }] };
+    },
+  };
+  const search: SearchProvider = { async search() { return [{ title: "t", url: "https://ex.com/a", content: "c" }]; } };
+  const events: AgentEvent[] = [];
+  const t = await runTurn({ llm, search, store: new TurnStore(null) }, { sessionId: "s", message: "Has anything changed since Monday?", tz: TZ, nowISO: NOW }, (e) => events.push(e));
+  assert.match(seen[1]!, /call web_search now/i);
+  assert.equal(t.answer, "Fresh [1]");
+  assert.equal(t.searches.length, 1);
+  assert.ok(events.filter((e) => e.type === "reset").length >= 2);
+});

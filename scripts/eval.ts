@@ -62,7 +62,7 @@ const CASES: Case[] = [
 ];
 
 // ---- runner ----
-interface Result { id: string; run: number; pass: boolean; fails: string[]; firstTokenMs: number; totalMs: number; searches: number; sources: number; tin: number; tout: number }
+interface Result { id: string; run: number; pass: boolean; fails: string[]; firstTokenMs: number; totalMs: number; searches: number; sources: number; tin: number; tout: number; answer?: string }
 const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2) : 0; };
 
 async function runCase(c: Case, run: number): Promise<Result> {
@@ -85,7 +85,7 @@ async function runCase(c: Case, run: number): Promise<Result> {
   for (const r of k.mustNot ?? []) if (r.test(last.answer)) fails.push(`must not match ${r}`);
   if (done.truncated) fails.push("answer truncated");
   if (done.ms > k.maxMs) fails.push(`slow: ${done.ms} ms > ${k.maxMs}`);
-  return { id: c.id, run, pass: fails.length === 0, fails, firstTokenMs: done.firstTokenMs ?? done.ms, totalMs: done.ms, searches: last.searches.length, sources: last.sources.length, tin: done.tokens.in, tout: done.tokens.out };
+  return { id: c.id, run, pass: fails.length === 0, fails, firstTokenMs: done.firstTokenMs ?? done.ms, totalMs: done.ms, searches: last.searches.length, sources: last.sources.length, tin: done.tokens.in, tout: done.tokens.out, answer: last.answer };
 }
 
 const RATES: Array<[RegExp, number, number]> = [[/haiku/i, 0.1, 0.5], [/sonnet/i, 2, 10]]; // $ per million tokens, in / out
@@ -97,7 +97,7 @@ for (const c of cases) {
   for (let r = 1; r <= RUNS; r++) {
     const res = await runCase(c, r).catch((e): Result => ({ id: c.id, run: r, pass: false, fails: [`error: ${(e as Error).message}`], firstTokenMs: 0, totalMs: 0, searches: 0, sources: 0, tin: 0, tout: 0 }));
     all.push(res);
-    console.log(`${res.pass ? "PASS" : "FAIL"}  ${c.id.padEnd(24)} run ${r}  first ${String(res.firstTokenMs).padStart(5)} ms  total ${String(res.totalMs).padStart(5)} ms  searches ${res.searches}  sources ${res.sources}${res.fails.length ? "\n      - " + res.fails.join("\n      - ") : ""}`);
+    console.log(`${res.pass ? "PASS" : "FAIL"}  ${c.id.padEnd(24)} run ${r}  first ${String(res.firstTokenMs).padStart(5)} ms  total ${String(res.totalMs).padStart(5)} ms  searches ${res.searches}  sources ${res.sources}${res.fails.length ? "\n      - " + res.fails.join("\n      - ") + (res.answer ? "\n      answer: " + res.answer.replace(/\s+/g, " ").slice(0, 400) : "") : ""}`);
   }
 }
 

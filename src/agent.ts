@@ -42,6 +42,7 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
   let truncated = false;
 
   const mustSearch = needsFreshSearch(input.message);
+  let nudged = false;
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const lastStep = step === MAX_STEPS - 1 || searches.length >= MAX_SEARCHES;
@@ -60,6 +61,16 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
     tokens.in += (res.usage?.input ?? 0) + (res.usage?.cacheRead ?? 0);
     tokens.out += res.usage?.output ?? 0;
     const calls = res.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
+    // Model-independent guard: a change / current-state question must not be answered from memory. If the model skipped
+    // the search anyway (tool_choice is not supported everywhere), discard that reply and tell it to search.
+    if (step === 0 && mustSearch && calls.length === 0 && !lastStep && !nudged) {
+      nudged = true;
+      if (res.content.length) messages.push({ role: "assistant", content: res.content });
+      messages.push({ role: "user", content: [{ type: "text", text: "(System note: this question is about change or current state. Do not answer from memory or from earlier replies. Call web_search now, then answer using only fresh results.)" }] });
+      firstTokenMs = null;
+      emit({ type: "reset" });
+      continue;
+    }
     if (res.stopReason !== "tool_use" || calls.length === 0 || lastStep) {
       truncated = res.stopReason === "max_tokens";
       answer = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("") || stepText;
