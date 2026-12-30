@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { reconcileCitations } from "./cite.ts";
 import { SEARCH_TOOL, SYSTEM_PROMPT } from "./prompt.ts";
 import { buildMessages } from "./recall.ts";
+import { needsFreshSearch } from "./intent.ts";
 import { formatResults, parseSearchInput, SourceRegistry } from "./search.ts";
 import { localDay } from "./time.ts";
 import type { AgentEvent, Block, LLM, SearchCall, SearchProvider, Turn } from "./types.ts";
@@ -40,12 +41,14 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
   const tokens = { in: 0, out: 0 };
   let truncated = false;
 
+  const mustSearch = needsFreshSearch(input.message);
+
   for (let step = 0; step < MAX_STEPS; step++) {
     const lastStep = step === MAX_STEPS - 1 || searches.length >= MAX_SEARCHES;
     let stepText = "";
     const tLlm = Date.now();
     const res = await deps.llm.stream(
-      { system: SYSTEM_PROMPT, messages, tools: [SEARCH_TOOL], forceNoTools: lastStep, signal },
+      { system: SYSTEM_PROMPT, messages, tools: [SEARCH_TOOL], forceNoTools: lastStep, forceTool: step === 0 && !lastStep && mustSearch, signal },
       (t) => {
         firstTokenMs ??= Date.now() - t0;
         stepText += t;

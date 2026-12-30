@@ -31,12 +31,13 @@ export class AnthropicLLM implements LLM {
       {
         model: this.model,
         max_tokens: this.maxTokens,
-        ...(withThinking ? { thinking: this.thinking } : {}),
+        // adaptive thinking cannot be combined with a forced tool call
+        ...(withThinking && !(req.forceTool && this.thinking.type === "adaptive") ? { thinking: this.thinking } : {}),
         // Static prefix (tools + system) is prompt-cached: the per-turn cost is just the memory block and the new message.
         system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
         tools: req.tools as never,
         messages: req.messages as never,
-        ...(req.forceNoTools ? { tool_choice: { type: "none" as const } } : {}),
+        ...(req.forceNoTools ? { tool_choice: { type: "none" as const } } : req.forceTool ? { tool_choice: { type: "any" as const } } : {}),
       },
       { signal: req.signal },
     );

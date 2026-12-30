@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { resolvePastDays, localDay } from "../src/time.ts";
 import { buildMessages } from "../src/recall.ts";
 import { reconcileCitations } from "../src/cite.ts";
+import { needsFreshSearch } from "../src/intent.ts";
 import { CachedSearch, normDate, parseSearchInput, SourceRegistry, TavilySearch } from "../src/search.ts";
 import { runTurn } from "../src/agent.ts";
 import { TurnStore } from "../src/store.ts";
@@ -289,4 +290,27 @@ test("a slow provider call is cut off by the budget and reported as a timeout", 
     clearTimeout(keepAlive);
     globalThis.fetch = realFetch;
   }
+});
+
+test("needsFreshSearch: change/currency questions must search, pure recall must not", () => {
+  for (const q of ["On Monday we shortlisted 5 CRM tools. Has any of them changed pricing since?", "What did I ask you on 3 November? Is your answer still correct today?", "Last Tuesday I asked you about Postgres hosting. Has any pricing changed since?", "What's the latest Node LTS?"])
+    assert.equal(needsFreshSearch(q), true, q);
+  for (const q of ["What did I ask you on 3 November?", "What did we shortlist since Monday?", "thanks!", "Explain what a CRM is"])
+    assert.equal(needsFreshSearch(q), false, q);
+});
+
+test("a change question forces a tool call on the first step only, even when history holds an answer", async () => {
+  const flags: Array<[boolean | undefined, boolean | undefined]> = [];
+  let step = 0;
+  const llm: LLM = {
+    async stream(req, onText): Promise<LLMResponse> {
+      flags.push([req.forceTool, req.forceNoTools]);
+      if (step++ === 0) return { stopReason: "tool_use", content: [{ type: "tool_use", id: "t", name: "web_search", input: { query: "q" } }] };
+      onText("done [1]");
+      return { stopReason: "end_turn", content: [{ type: "text", text: "done [1]" }] };
+    },
+  };
+  const search: SearchProvider = { async search() { return [{ title: "t", url: "https://ex.com/a", content: "c" }]; } };
+  await runTurn({ llm, search, store: new TurnStore(null) }, { sessionId: "s", message: "Has anything changed since Monday?", tz: TZ, nowISO: NOW }, () => {});
+  assert.deepEqual(flags, [[true, false], [false, false]]);
 });

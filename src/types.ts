@@ -50,6 +50,7 @@ export interface LLMRequest {
   messages: Msg[];
   tools: ToolDef[];
   forceNoTools?: boolean;
+  forceTool?: boolean; // tool_choice "any": the model must call a tool this step
   signal?: AbortSignal;
 }
 
