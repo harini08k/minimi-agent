@@ -260,3 +260,18 @@ test("first-token time ignores pre-search chatter that gets discarded", async ()
   const done = events.at(-1) as Extract<AgentEvent, { type: "done" }>;
   assert.ok(done.firstTokenMs! >= 55, `firstTokenMs was ${done.firstTokenMs}`);
 });
+
+test("store picks up turns written by another process (e.g. the seed script) without a restart", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "minimi-"));
+  const file = path.join(dir, "turns.jsonl");
+  const store = new TurnStore(file);
+  assert.equal(store.list("demo").length, 0);
+  fs.appendFileSync(file, JSON.stringify({ ...turn("x", "2026-11-03T08:00:00Z", "seeded question"), sessionId: "demo" }) + "\n");
+  assert.equal(store.list("demo").length, 1); // seen immediately
+  store.append({ ...turn("y", "2026-11-04T08:00:00Z", "live question"), sessionId: "demo" });
+  assert.equal(store.list("demo").length, 2);
+  assert.equal(new TurnStore(file).list("demo").length, 2); // and both survive a restart
+});

@@ -10,19 +10,34 @@ import type { Turn } from "./types.ts";
 export class TurnStore {
   private bySession = new Map<string, Turn[]>();
 
+  private seenSize = -1; // size of the file when we last read or wrote it
+
   constructor(private file: string | null) {
-    if (!file) return;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    if (fs.existsSync(file)) {
-      for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-        if (!line.trim()) continue;
-        try {
-          this.index(JSON.parse(line) as Turn);
-        } catch {
-          /* skip a torn last line */
-        }
+    if (file) fs.mkdirSync(path.dirname(file), { recursive: true });
+    this.reload();
+  }
+
+  /** (Re)read the whole log. Called at startup and whenever another process (e.g. `npm run seed`) has changed the file. */
+  private reload() {
+    this.bySession.clear();
+    if (!this.file || !fs.existsSync(this.file)) {
+      this.seenSize = 0;
+      return;
+    }
+    for (const line of fs.readFileSync(this.file, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        this.index(JSON.parse(line) as Turn);
+      } catch {
+        /* skip a torn last line */
       }
     }
+    this.seenSize = fs.statSync(this.file).size;
+  }
+
+  private refreshIfChanged() {
+    if (!this.file || !fs.existsSync(this.file)) return;
+    if (fs.statSync(this.file).size !== this.seenSize) this.reload();
   }
 
   private index(t: Turn) {
@@ -33,11 +48,16 @@ export class TurnStore {
   }
 
   list(sessionId: string): Turn[] {
+    this.refreshIfChanged();
     return this.bySession.get(sessionId) ?? [];
   }
 
   append(t: Turn) {
+    this.refreshIfChanged();
     this.index(t);
-    if (this.file) fs.appendFileSync(this.file, JSON.stringify(t) + "\n");
+    if (this.file) {
+      fs.appendFileSync(this.file, JSON.stringify(t) + "\n");
+      this.seenSize = fs.statSync(this.file).size;
+    }
   }
 }
