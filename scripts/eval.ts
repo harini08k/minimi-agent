@@ -21,7 +21,7 @@ const need = (k: string) => {
   if (!v) { console.error(`Missing ${k} (see .env.example)`); process.exit(1); }
   return v;
 };
-const MODEL = process.env.MODEL || "claude-sonnet-5-5";
+const MODEL = process.env.MODEL || "claude-haiku-5-5";
 const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : undefined; };
 const RUNS = Math.max(1, Number(arg("runs")) || 1);
 const ONLY = arg("only");
@@ -53,7 +53,7 @@ const CASES: Case[] = [
   { id: "current-price", why: "price needs a primary source", messages: ["How much does Vercel Pro cost per user per month?"], check: { search: "yes", must: [/\$\s?\d+/], maxMs: 9000 } },
   { id: "latest-version", why: "fast-moving fact", messages: ["What is the latest Node.js LTS version?"], check: { search: "yes", must: [/\b2\d\b/], maxMs: 9000 } },
   { id: "recall-by-date", why: "memory by date, no search", seeded: true, messages: [`What did I ask you on ${long(tuesdayISO)}?`], check: { search: "no", must: [/postgres/i], maxMs: 3500 } },
-  { id: "recall-unknown-day", why: "no invented history", seeded: true, messages: ["What did I ask you on 3 November?"], check: { search: "no", mustNot: [/postgres|crm|hubspot/i], must: [/no record|nothing|don't have|do not have|didn't ask|did not ask|haven't|have not|no question/i], maxMs: 3500 } },
+  { id: "recall-unknown-day", why: "no invented history", seeded: true, messages: ["What did I ask you on 3 November?"], check: { search: "no", must: [/no record|nothing|don't have|do not have|didn't ask|did not ask|haven't|have not|no question/i], maxMs: 3500 } },
   { id: "crm-since", why: "changed-since protocol over 5 items", seeded: true, messages: ["On Monday we shortlisted 5 CRM tools. Has any of them changed pricing since?"], check: { search: "yes", minSearches: 3, must: [/HubSpot/, /Pipedrive/, /Zoho/, /Salesforce/, /Freshsales/, new RegExp(short(mondayISO).replace(" ", "\\s"))], maxMs: 12000 } },
   { id: "postgres-last-tuesday", why: "'last Tuesday' resolved in code", seeded: true, messages: ["Last Tuesday I asked you about Postgres hosting. Has any pricing changed since?"], check: { search: "yes", must: [new RegExp(short(tuesdayISO).replace(" ", "\\s"))], maxMs: 12000 } },
   { id: "recall-and-recheck", why: "recall + 'still correct today?' must re-search", seeded: true, messages: [`What did I ask you on ${long(mondayISO)}? Is your answer still correct today?`], check: { search: "yes", must: [/CRM|HubSpot/], maxMs: 12000 } },

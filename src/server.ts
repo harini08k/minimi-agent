@@ -19,7 +19,7 @@ const need = (k: string) => {
 };
 
 const deps: AgentDeps = {
-  llm: new AnthropicLLM(need("ANTHROPIC_API_KEY"), process.env.MODEL || "claude-sonnet-5-5"),
+  llm: new AnthropicLLM(need("ANTHROPIC_API_KEY"), process.env.MODEL || "claude-haiku-5-5"),
   search: new CachedSearch(new TavilySearch(need("TAVILY_API_KEY"), 8000, Number(process.env.SEARCH_BUDGET_MS) || 4500)),
   store: new TurnStore(path.join(process.env.DATA_DIR || path.join(root, "data"), "turns.jsonl")),
 };
@@ -71,4 +71,4 @@ app.post("/api/chat", async (req, res) => {
 });
 
 const port = Number(process.env.PORT) || 3000;
-app.listen(port, () => console.log(`minimi agent → http://localhost:${port}  (model: ${process.env.MODEL || "claude-sonnet-5-5"})`));
+app.listen(port, () => console.log(`minimi agent → http://localhost:${port}  (model: ${process.env.MODEL || "claude-haiku-5-5"})`));
