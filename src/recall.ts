@@ -2,12 +2,13 @@ import type { Msg, Turn } from "./types.ts";
 import { addDays, localDay, localTime, prettyDay, prettyStamp, resolvePastDays } from "./time.ts";
 
 /** Most recent turns replayed verbatim as real chat messages; older ones are reached through the index / recall. */
-export const VERBATIM_TURNS = 6;
+export const VERBATIM_TURNS = 4;
 const MAX_RECALLED = 5;
 const MAX_INDEX_LINES = 40;
 const ANSWER_CLIP = 1800;
-/** Verbatim history older than the last 2 turns is clipped: full text stays on disk and is re-injected by recall when relevant. */
-const HISTORY_CLIP = 700;
+/** Safety cap on one replayed answer. Answers are short by design, so this normally never bites; clipping them
+ *  earlier made the model "unable to reconstruct" its own previous reply. Older turns come back in full through recall. */
+const HISTORY_CAP = 2500;
 
 const STOP = new Set(
   `the and for are but not you your yours with that this from have has had was were what when where which who how why did does can could would should will about any some there their them they then than into out our ours just like also more most very too still since ago asked ask answer answers correct today yesterday tomorrow last week month year monday tuesday wednesday thursday friday saturday sunday changed change new now again earlier before tell told said say please thanks thank`.split(
@@ -116,11 +117,10 @@ export function buildMessages(turns: Turn[], userMsg: string, nowISO: string, tz
   if (mem.length) parts.push(`<memory>\n${mem.join("\n\n")}\n</memory>`);
 
   const messages: Msg[] = [];
-  recent.forEach((t, i) => {
-    const old = i < recent.length - 2;
+  for (const t of recent) {
     messages.push({ role: "user", content: `[asked ${prettyStamp(t.at, t.tz || tz)}] ${t.user}` });
-    messages.push({ role: "assistant", content: old ? clip(t.answer, HISTORY_CLIP) : t.answer });
-  });
+    messages.push({ role: "assistant", content: clip(t.answer, HISTORY_CAP) });
+  }
   messages.push({ role: "user", content: `${parts.join("\n")}\n\nUser's message:\n${userMsg}` });
   return { messages, recalled, context: parts.join("\n") };
 }

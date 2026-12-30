@@ -45,14 +45,14 @@ test("topic recall works without any date", () => {
   assert.ok(b.recalled.some((t) => t.id === "a"));
 });
 
-test("older verbatim history is clipped, the last two turns stay whole", () => {
-  const long = "x".repeat(3000);
-  const turns: Turn[] = [];
-  for (let i = 0; i < 6; i++) turns.push(turn("t" + i, `2026-11-0${i + 1}T10:00:00Z`, `question ${i} about topic${i}`, long));
-  const { messages } = buildMessages(turns, "hello", NOW, TZ);
-  const assistants = messages.filter((m) => m.role === "assistant").map((m) => (m.content as string).length);
-  assert.ok(assistants.slice(0, 4).every((n) => n <= 701));
-  assert.deepEqual(assistants.slice(4), [3000, 3000]);
+test("last 4 turns are replayed whole; older ones come back in full through recall when re-asked", () => {
+  const turns: Turn[] = [turn("pg", "2026-11-01T10:00:00Z", "Compare Postgres hosting pricing for a small SaaS", "Neon: " + "detail ".repeat(200))];
+  for (let i = 1; i < 8; i++) turns.push(turn("t" + i, `2026-11-0${i + 1}T10:00:00Z`, `unrelated gardening question ${i}`, "A".repeat(1200)));
+  const b = buildMessages(turns, "Has the Postgres hosting pricing changed?", NOW, TZ);
+  const assistants = b.messages.filter((m) => m.role === "assistant").map((m) => (m.content as string).length);
+  assert.deepEqual(assistants, [1200, 1200, 1200, 1200]); // whole, not clipped
+  assert.ok(b.recalled.some((t) => t.id === "pg"));
+  assert.match(b.messages.at(-1)!.content as string, /Neon: detail detail/); // full earlier answer is in front of the model
 });
 
 test("unknown day says so instead of inventing", () => {
