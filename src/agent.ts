@@ -10,7 +10,7 @@ import type { TurnStore } from "./store.ts";
 const MAX_STEPS = 4; // model calls per turn: up to 3 tool rounds + a forced final answer
 const MAX_SEARCHES = 8;
 const MAX_PER_STEP = 6; // parallel calls allowed in one step; more only bloats the prompt and the bill
-const CLIP_WIDE = 350; // snippet length when a step fans out into many searches
+const CLIP_WIDE = 280; // snippet length when a step fans out into many searches
 
 export interface AgentDeps {
   llm: LLM;

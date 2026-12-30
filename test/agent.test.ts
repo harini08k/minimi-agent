@@ -275,3 +275,18 @@ test("store picks up turns written by another process (e.g. the seed script) wit
   assert.equal(store.list("demo").length, 2);
   assert.equal(new TurnStore(file).list("demo").length, 2); // and both survive a restart
 });
+
+test("a slow provider call is cut off by the budget and reported as a timeout", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = ((_u: unknown, init: { signal?: AbortSignal }) =>
+    new Promise((_res, rej) => init.signal?.addEventListener("abort", () => rej(init.signal!.reason)))) as typeof fetch;
+  const keepAlive = setTimeout(() => {}, 3000); // AbortSignal.timeout timers are unref'd; keep the loop alive in the test
+  try {
+    const t0 = Date.now();
+    await assert.rejects(new TavilySearch("k", 8000, 150).search({ query: "q" }), /timed out/);
+    assert.ok(Date.now() - t0 < 1000, "must fail fast, no retry past the budget");
+  } finally {
+    clearTimeout(keepAlive);
+    globalThis.fetch = realFetch;
+  }
+});

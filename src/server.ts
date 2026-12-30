@@ -20,7 +20,7 @@ const need = (k: string) => {
 
 const deps: AgentDeps = {
   llm: new AnthropicLLM(need("ANTHROPIC_API_KEY"), process.env.MODEL || "claude-sonnet-5-5"),
-  search: new CachedSearch(new TavilySearch(need("TAVILY_API_KEY"))),
+  search: new CachedSearch(new TavilySearch(need("TAVILY_API_KEY"), 8000, Number(process.env.SEARCH_BUDGET_MS) || 4500)),
   store: new TurnStore(path.join(process.env.DATA_DIR || path.join(root, "data"), "turns.jsonl")),
 };
 const timeTravel = process.env.ALLOW_TIME_TRAVEL === "1";

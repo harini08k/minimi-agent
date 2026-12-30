@@ -11,9 +11,22 @@ const isDay = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2
 
 /** Tavily: purpose-built for LLM agents, returns cleaned snippets, supports date filters. */
 export class TavilySearch implements SearchProvider {
-  constructor(private apiKey: string, private timeoutMs = 8000) {}
+  /** `timeoutMs` bounds one HTTP attempt; `budgetMs` bounds the whole search (retries and language fallback included),
+   * so one slow provider call can never hold up a parallel fan-out. A search that blows the budget fails fast and the
+   * model reports that item as "could not verify". */
+  constructor(private apiKey: string, private timeoutMs = 8000, private budgetMs = 4500) {}
 
   async search(p: SearchParams, signal?: AbortSignal): Promise<SearchHit[]> {
+    const budget = AbortSignal.timeout(this.budgetMs);
+    try {
+      return await this.run(p, signal ? AbortSignal.any([budget, signal]) : budget);
+    } catch (e) {
+      if (budget.aborted && !signal?.aborted) throw new Error(`search timed out after ${(this.budgetMs / 1000).toFixed(1)}s`);
+      throw e;
+    }
+  }
+
+  private async run(p: SearchParams, signal: AbortSignal): Promise<SearchHit[]> {
     const body: Record<string, unknown> = {
       query: p.query,
       max_results: 5,
