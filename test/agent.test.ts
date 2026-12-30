@@ -91,7 +91,7 @@ test("Tavily request carries include_domains and the cache keys on them", async 
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (_u: unknown, init: { body: string }) => {
     bodies.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    return new Response(JSON.stringify({ results: [{ title: "t", url: "https://x.com/a", content: "c" }] }), { status: 200 });
   }) as typeof fetch;
   try {
     const c = new CachedSearch(new TavilySearch("k"));
@@ -103,6 +103,28 @@ test("Tavily request carries include_domains and the cache keys on them", async 
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("language: defaults to English with strict filter, falls back to boost-only when that finds nothing", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_u: unknown, init: { body: string }) => {
+    const b = JSON.parse(init.body);
+    bodies.push(b);
+    const results = b.filter_by_language ? [] : [{ title: "t", url: "https://x.com/a", content: "c" }];
+    return new Response(JSON.stringify({ results }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const hits = await new TavilySearch("k").search({ query: "q" });
+    assert.equal(hits.length, 1);
+    assert.equal(bodies.length, 2);
+    assert.deepEqual([bodies[0]!.language, bodies[0]!.filter_by_language], ["en", true]);
+    assert.deepEqual([bodies[1]!.language, bodies[1]!.filter_by_language], ["en", false]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.deepEqual(parseSearchInput({ query: "x", language: "HI" }, "2026-11-11"), { query: "x", language: "hi" });
+  assert.deepEqual(parseSearchInput({ query: "x", language: "english please" }, "2026-11-11"), { query: "x" });
 });
 
 test("cache de-duplicates in-flight identical queries and never caches failures", async () => {
@@ -152,7 +174,9 @@ test("agent loop: parallel searches, deterministic citation numbers, bad citatio
   assert.equal(t.searches[0]!.after, "2026-11-09");
   assert.equal(store.list("s").length, 1);
   assert.ok(events.some((e) => e.type === "reset"));
-  assert.equal(events.at(-1)!.type, "done");
+  const done = events.at(-1)!;
+  assert.equal(done.type, "done");
+  assert.deepEqual((done as { trace: Array<{ kind: string }> }).trace.map((t) => t.kind), ["llm", "search", "llm"]);
   // the model saw the clock block + the tool results
   assert.match(JSON.stringify(seen[0]!.messages), /Wed 11 Nov 2026, 19:52/);
   assert.match(JSON.stringify(seen[1]!.messages), /search_results/);

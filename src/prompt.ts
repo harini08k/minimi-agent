@@ -13,6 +13,7 @@ export const SEARCH_TOOL: ToolDef = {
       after: { type: "string", description: "YYYY-MM-DD. Only results published after this date. Use for change/news-since questions." },
       recency: { type: "string", enum: ["day", "week", "month", "year"], description: "Only results from the last day/week/month/year. Ignored if `after` is set." },
       topic: { type: "string", enum: ["general", "news"], description: "'news' for announcements, launches, breaking events." },
+      language: { type: "string", description: "ISO 639-1 code for result language. Defaults to 'en'. Set it only when the user writes in another language or asks about a local-language topic." },
       domains: { type: "array", items: { type: "string" }, maxItems: 3, description: "Only search these sites, e.g. ['ir.netflix.net', 'about.netflix.com'] or a vendor's pricing/docs domain. Use it to check a primary source. If it returns nothing, retry once without it." },
     },
     required: ["query"],
@@ -46,6 +47,7 @@ If no baseline exists in memory, say so, then give the current state and state t
 
 # Answering
 - Lead with the answer. Be concise: short paragraphs, a table when comparing three or more things, bullets only when they help. No filler, no restating the question, no "as an AI".
+- If the user repeats or re-asks something you already answered, lead with the current answer. Mention a correction to your earlier reply only when it changes the conclusion or a fact they would act on (a name, a price, a date that matters), in one or two sentences. Do not audit trivia.
 - Cite web-derived claims with [n] matching the search result numbers, right after the claim. Cite only numbers you actually received this turn; never invent a number or URL. Do not add your own source list (the app does it).
 - Give dates for anything time-sensitive ("as of 11 Nov 2026"). For prices include plan, currency and billing period.
 - If you do not know and cannot verify, say that in one sentence. A confident wrong answer is the worst outcome.

@@ -70,6 +70,7 @@ export interface SearchParams {
   after?: string; // YYYY-MM-DD
   topic?: "general" | "news";
   domains?: string[]; // restrict to these sites, e.g. the company's own domain
+  language?: string; // ISO 639-1; defaults to "en"
 }
 
 export interface SearchHit {
@@ -89,5 +90,5 @@ export type AgentEvent =
   | { type: "delta"; text: string }
   | { type: "reset" } // a tool round finished: drop any pre-search text from the bubble
   | { type: "final"; answer: string; sources: Source[] } // validated answer + only the sources it cites
-  | { type: "done"; turnId: string; ms: number; firstTokenMs: number | null }
+  | { type: "done"; turnId: string; ms: number; firstTokenMs: number | null; trace: Array<{ kind: "llm" | "search"; ms: number }> }
   | { type: "error"; message: string };

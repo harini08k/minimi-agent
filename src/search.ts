@@ -21,11 +21,20 @@ export class TavilySearch implements SearchProvider {
       topic: p.topic ?? "general",
       include_answer: false,
       include_published_date: true,
+      language: p.language ?? "en",
+      filter_by_language: true, // strict: no machine-translated / localized duplicates of the same page
     };
     if (p.domains?.length) body.include_domains = p.domains;
     if (p.after) body.start_date = p.after;
     else if (p.recency) body.time_range = p.recency;
 
+    const hits = await this.call(body, signal);
+    if (hits.length || !body.filter_by_language) return hits;
+    // Strict language filtering found nothing: fall back to boosting only, so we never return less than we could.
+    return this.call({ ...body, filter_by_language: false }, signal);
+  }
+
+  private async call(body: Record<string, unknown>, signal?: AbortSignal): Promise<SearchHit[]> {
     let lastErr: unknown;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -56,7 +65,7 @@ export class CachedSearch implements SearchProvider {
   constructor(private inner: SearchProvider, private max = 200) {}
 
   search(p: SearchParams, signal?: AbortSignal): Promise<SearchHit[]> {
-    const key = JSON.stringify([p.query.trim().toLowerCase(), p.recency ?? "", p.after ?? "", p.topic ?? "", (p.domains ?? []).join(",")]);
+    const key = JSON.stringify([p.query.trim().toLowerCase(), p.recency ?? "", p.after ?? "", p.topic ?? "", (p.domains ?? []).join(","), p.language ?? "en"]);
     const ttl = p.topic === "news" || p.recency === "day" || p.recency === "week" ? 5 * 60_000 : 30 * 60_000;
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < ttl) return hit.hits;
@@ -112,6 +121,7 @@ export function parseSearchInput(input: Record<string, unknown>, today: string):
   if (isDay(input.after) && input.after <= today) p.after = input.after;
   if (["day", "week", "month", "year"].includes(input.recency as string)) p.recency = input.recency as SearchParams["recency"];
   if (input.topic === "news") p.topic = "news";
+  if (typeof input.language === "string" && /^[a-z]{2}(-[a-z]{2})?$/i.test(input.language.trim())) p.language = input.language.trim().toLowerCase();
   if (Array.isArray(input.domains)) {
     const d = input.domains
       .filter((x): x is string => typeof x === "string")

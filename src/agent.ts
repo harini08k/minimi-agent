@@ -34,10 +34,12 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
   const registry = new SourceRegistry(nowISO);
   const searches: SearchCall[] = [];
   let answer = "";
+  const trace: Array<{ kind: "llm" | "search"; ms: number }> = [];
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const lastStep = step === MAX_STEPS - 1 || searches.length >= MAX_SEARCHES;
     let stepText = "";
+    const tLlm = Date.now();
     const res = await deps.llm.stream(
       { system: SYSTEM_PROMPT, messages, tools: [SEARCH_TOOL], forceNoTools: lastStep, signal },
       (t) => {
@@ -47,6 +49,7 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
       },
     );
 
+    trace.push({ kind: "llm", ms: Date.now() - tLlm });
     const calls = res.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
     if (res.stopReason !== "tool_use" || calls.length === 0 || lastStep) {
       answer = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("") || stepText;
@@ -62,7 +65,9 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
       searches.push({ query: parsed.query, recency: parsed.recency, after: parsed.after, domains: parsed.domains, at: new Date().toISOString() });
       return { c, parsed, err: null as string | null, p: deps.search.search(parsed, signal) };
     });
+    const tSearch = Date.now();
     const settled = await Promise.allSettled(runs.map((r) => r.p));
+    trace.push({ kind: "search", ms: Date.now() - tSearch });
     if (signal?.aborted) throw new Error("aborted");
 
     const results: Block[] = runs.map((r, i) => {
@@ -82,6 +87,6 @@ export async function runTurn(deps: AgentDeps, input: TurnInput, emit: (e: Agent
 
   const turn: Turn = { id: randomUUID(), sessionId, at: nowISO, tz, user: message, answer: clean, searches, sources: cited };
   deps.store.append(turn);
-  emit({ type: "done", turnId: turn.id, ms: Date.now() - t0, firstTokenMs });
+  emit({ type: "done", turnId: turn.id, ms: Date.now() - t0, firstTokenMs, trace });
   return turn;
 }
