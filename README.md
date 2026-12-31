@@ -40,8 +40,8 @@ It works out **which day** that was, recalls **what it said then**, searches for
 You need **Node 20.3 or newer** (`node -v` to check) and two API keys (below).
 
 ```bash
-git clone https://github.com/harini08k/minimi_agent.git
-cd minimi_agent
+git clone <this-repo-url>     # the green "Code" button on the GitHub page
+cd <repo-folder>
 
 cp .env.example .env      # Windows: copy .env.example .env
 #                           open .env and paste the two keys
@@ -50,7 +50,7 @@ npm install
 npm run dev
 ```
 
-You should see `agent → http://localhost:3000 (model: claude-haiku-5-5)`. Open **http://localhost:3000** and ask anything.
+The terminal prints the address and the model in use (`http://localhost:3000 (model: claude-haiku-5-5)`). Open **http://localhost:3000** and ask anything.
 
 | 🔑 Key | Get it at | 💸 Cost |
 |---|---|---|
