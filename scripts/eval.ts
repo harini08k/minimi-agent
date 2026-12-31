@@ -1,3 +1,4 @@
+import "../src/load-env.ts";
 /**
  * End-to-end eval against the real model and the real search API (this spends money: see the cost line it prints).
  * Usage: npm run eval                 one run of every case

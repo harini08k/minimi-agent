@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { resolvePastDays, localDay } from "../src/time.ts";
 import { buildMessages } from "../src/recall.ts";
 import { reconcileCitations } from "../src/cite.ts";
+import { parseEnv } from "../src/env.ts";
 import { needsFreshSearch } from "../src/intent.ts";
 import { CachedSearch, normDate, parseSearchInput, SourceRegistry, TavilySearch } from "../src/search.ts";
 import { runTurn } from "../src/agent.ts";
@@ -334,4 +335,9 @@ test("if the model ignores forceTool and answers from memory, the loop nudges it
   assert.equal(t.answer, "Fresh [1]");
   assert.equal(t.searches.length, 1);
   assert.ok(events.filter((e) => e.type === "reset").length >= 2);
+});
+
+test("parseEnv: keys, blanks with trailing comments, quotes, CRLF, BOM", () => {
+  const e = parseEnv("\uFEFF# c\r\nANTHROPIC_API_KEY=sk-1   # https://x\r\nTAVILY_API_KEY=            # https://y\r\nMODEL=claude-haiku-5-5        # note\r\nQ=\"a # b\"\nexport PORT=3001\n");
+  assert.deepEqual(e, { ANTHROPIC_API_KEY: "sk-1", TAVILY_API_KEY: "", MODEL: "claude-haiku-5-5", Q: "a # b", PORT: "3001" });
 });
