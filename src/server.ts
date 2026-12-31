@@ -72,4 +72,4 @@ app.post("/api/chat", async (req, res) => {
 });
 
 const port = Number(process.env.PORT) || 3000;
-app.listen(port, () => console.log(`minimi agent → http://localhost:${port}  (model: ${process.env.MODEL || "claude-haiku-5-5"})`));
+app.listen(port, () => console.log(`agent → http://localhost:${port}  (model: ${process.env.MODEL || "claude-haiku-5-5"})`));
