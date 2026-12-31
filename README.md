@@ -37,18 +37,39 @@ It works out **which day** that was, recalls **what it said then**, searches for
 
 ## Quick start
 
-Needs **Node 20.3 or newer** and two API keys.
+You need **Node 20.3 or newer** (`node -v` to check) and two API keys (below).
 
 ```bash
-cp .env.example .env      # Windows: copy .env.example .env   (then fill in the two keys)
+git clone https://github.com/harini08k/minimi_agent.git
+cd minimi_agent
+
+cp .env.example .env      # Windows: copy .env.example .env
+#                           open .env and paste the two keys
+
 npm install
-npm run dev               # → http://localhost:3000
+npm run dev
 ```
+
+You should see `agent → http://localhost:3000 (model: claude-haiku-5-5)`. Open **http://localhost:3000** and ask anything.
 
 | 🔑 Key | Get it at | 💸 Cost |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | [console.anthropic.com](https://console.anthropic.com) (needs a few dollars of credit) | about 0.1 to 0.2 cents per question on the default model |
 | `TAVILY_API_KEY` | [app.tavily.com](https://app.tavily.com) | free tier: 1,000 searches a month, no card |
+
+<details>
+<summary>🩺 Something not working?</summary>
+
+| You see | Fix |
+|---|---|
+| `Missing ANTHROPIC_API_KEY` (or `TAVILY_API_KEY`) | `.env` is missing or the key is empty. Copy `.env.example` to `.env` and paste the keys after the `=` |
+| `401` / authentication error in the chat | A key is wrong or has no credit left |
+| `EADDRINUSE` | Port 3000 is taken. Set `PORT=3001` in `.env` |
+| Errors right after `npm install` | Check `node -v` is 20.3 or newer |
+
+No keys yet? `npm test` runs 25 tests with a fake model and fake search and needs none.
+
+</details>
 
 ## Try the example questions
 
