@@ -27,8 +27,5 @@ const turns = [
   mk(1, "16:40", "Remind me, what's our team size again?", "20 people on the sales team."),
 ];
 fs.mkdirSync("data", { recursive: true });
-const file = path.join("data", "turns.jsonl");
-// Seeding REPLACES this session's history (other sessions are untouched), so running it twice never duplicates turns.
-const keep = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter((l) => l.trim() && (JSON.parse(l) as Turn).sessionId !== sessionId) : [];
-fs.writeFileSync(file, [...keep, ...turns.map((t) => JSON.stringify(t))].join("\n") + "\n");
+fs.appendFileSync(path.join("data", "turns.jsonl"), turns.map((t) => JSON.stringify(t)).join("\n") + "\n");
 console.log(`Seeded ${turns.length} turns into session "${sessionId}". Open http://localhost:3000/?s=${sessionId}`);
