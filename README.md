@@ -4,11 +4,6 @@
 
 ### One tool. Real sources. A memory for **what you asked and when.**
 
-![Node](https://img.shields.io/badge/Node-%E2%89%A5%2020.3-339933?logo=node.js&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
-![Tool](https://img.shields.io/badge/tools-1%20(web%20search)-8A5CF6)
-![Tests](https://img.shields.io/badge/tests-no%20keys%20needed-2EA44F)
-
 <img src="docs/screenshots/current-fact.png" alt="Current-fact answer with live search, numbered citations and a timing header" width="900">
 
 **[📐 Architecture & trade-offs → DESIGN.md](./DESIGN.md)**
@@ -17,7 +12,7 @@
 
 ---
 
-## ✨ What it does
+## What it does
 
 Ask it things that depend on **time**:
 
@@ -30,7 +25,7 @@ It works out **which day** that was, recalls **what it said then**, searches for
 - 🧠 **Remembers.** Every turn is logged. Dates like "last Tuesday" or "3 November" are resolved in code, not by the model.
 - 🔒 **One tool.** Web search is the only tool, and memory is rebuilt in code, so there is no second tool.
 
-## 📸 See it in action
+## See it in action
 
 **Changed since?** Five tools, one verdict per tool, sources below:
 
@@ -40,7 +35,7 @@ It works out **which day** that was, recalls **what it said then**, searches for
 
 <img src="docs/screenshots/memory-recall.png" alt="Recall of an earlier question with its timestamp" width="900">
 
-## 🚀 Quick start
+## Quick start
 
 Needs **Node 20.3 or newer** and two API keys.
 
@@ -55,7 +50,7 @@ npm run dev               # → http://localhost:3000
 | `ANTHROPIC_API_KEY` | [console.anthropic.com](https://console.anthropic.com) (needs a few dollars of credit) | about 0.1 to 0.2 cents per question on the default model |
 | `TAVILY_API_KEY` | [app.tavily.com](https://app.tavily.com) | free tier: 1,000 searches a month, no card |
 
-## 🧪 Try the example questions
+## Try the example questions
 
 Those questions refer to earlier conversation, and a fresh install has none. **Seed it** (dates are relative to today), then open the demo session:
 
@@ -71,7 +66,7 @@ Open **`http://localhost:3000/?s=demo`** and ask:
 
 Without seeded history the agent says it has **no record** rather than inventing one. The page header shows time to first word, total time, the model/search split, and tokens used.
 
-## 🏗️ How it works
+## How it works
 
 ```mermaid
 flowchart LR
@@ -93,7 +88,7 @@ flowchart LR
 
 The full reasoning, what was rejected, measurements and what comes next are in **[DESIGN.md](./DESIGN.md)**.
 
-## 🗂️ Project structure
+## Project structure
 
 ```
 .
@@ -121,7 +116,7 @@ The full reasoning, what was rejected, measurements and what comes next are in *
 └── .env.example        # every key and option
 ```
 
-## 📊 Measured
+## Measured
 
 `npm run eval -- --runs 3` on the default model: **30 / 30 checks passed.**
 
@@ -132,7 +127,7 @@ The full reasoning, what was rejected, measurements and what comes next are in *
 | "Last Tuesday… changed since?" | 3.2 s | 5.1 s | 3 |
 | Five items, "changed since?" | 6.3 s | 8.1 s | 6 |
 
-## 🧰 Scripts
+## Scripts
 
 | Command | What it does |
 |---|---|
@@ -142,7 +137,7 @@ The full reasoning, what was rejected, measurements and what comes next are in *
 | `npm run seed -- <session>` | Writes the demo history |
 | `npm run eval` | End-to-end checks against the real model and search (about 1 cent on the default model). `-- --runs 3` repeats each case |
 
-## ⚙️ Configuration
+## Configuration
 
 All optional. See `.env.example`.
 
@@ -155,7 +150,7 @@ All optional. See `.env.example`.
 | `ALLOW_TIME_TRAVEL` | `0` | `1` lets a request pass a fake "now", to test "last Tuesday" on other days |
 | `THINKING` | off | `adaptive` lets the model reason before answering (slower) |
 
-## 🔌 API
+## API
 
 `POST /api/chat` with `{ message, sessionId, tz }` streams Server-Sent Events: `searching`, `delta`, `reset`, `final`, `done`, `error`.
 `GET /api/history?sessionId=…` returns a session's turns.
